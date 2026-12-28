@@ -1,0 +1,29 @@
+// SQL is fixed at compile time. User data is passed through a bound parameter.
+
+fn schema() -> string {
+    return "CREATE TABLE IF NOT EXISTS expenses (" +
+        "id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) BETWEEN 1 AND 100 AND instr(id,char(0))=0)," +
+        "day TEXT NOT NULL CHECK (length(day)=10 AND date(day,'+0 days') IS day AND instr(day,char(0))=0)," +
+        "merchant TEXT NOT NULL CHECK (length(trim(merchant)) BETWEEN 1 AND 120 AND instr(merchant,char(0))=0)," +
+        "category TEXT NOT NULL CHECK (length(trim(category)) BETWEEN 1 AND 48 AND instr(category,char(0))=0)," +
+        "cents INTEGER NOT NULL CHECK (cents BETWEEN 1 AND 99999999)) STRICT"
+}
+
+fn upsert() -> string {
+    return "WITH batch(doc) AS (" +
+        "SELECT CASE WHEN type='object' THEN value ELSE '{}' END FROM json_each(" +
+        "CASE WHEN json_type(?1)='array' THEN ?1 ELSE '[null]' END)) " +
+        "INSERT INTO expenses(id,day,merchant,category,cents) SELECT " +
+        "CASE WHEN json_type(doc,'$.id')='text' THEN json_extract(doc,'$.id') END," +
+        "CASE WHEN json_type(doc,'$.date')='text' THEN json_extract(doc,'$.date') END," +
+        "CASE WHEN json_type(doc,'$.merchant')='text' THEN json_extract(doc,'$.merchant') END," +
+        "CASE WHEN json_type(doc,'$.category')='text' THEN json_extract(doc,'$.category') END," +
+        "CASE WHEN json_type(doc,'$.cents')='integer' THEN json_extract(doc,'$.cents') END " +
+        "FROM batch WHERE true ON CONFLICT(id) DO UPDATE SET day=excluded.day," +
+        "merchant=excluded.merchant,category=excluded.category,cents=excluded.cents"
+}
+
+fn totals() -> string {
+    return "SELECT count(*) AS entries, count(DISTINCT category) AS categories, " +
+        "coalesce(sum(cents),0) AS total_cents, coalesce(max(cents),0) AS largest_cents FROM expenses"
+}

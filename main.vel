@@ -1,0 +1,133 @@
+import http
+import json
+import sqlite
+import queries
+import ui
+
+// All imports are bound as text. Validating JSON types before inserting prevents
+// SQLite's numeric affinity from silently treating strings or booleans as cents.
+fn store(db: string, file: string) -> Result {
+    source = readFile(file)?
+    doc = json.parse(source)?
+    // A non-array or a non-object produces a rejected row. One failed constraint
+    // rolls back the entire statement, including updates to existing receipts.
+    sql = queries.schema() + ";" + queries.upsert() + ";" + queries.totals()
+    return sqlite.batch(db, sql, doc)
+}
+
+fn totals(db: string) -> Result {
+    return sqlite.query(db, queries.totals())
+}
+
+// Format exact integer cents with two decimal places. No floating-point round trip.
+fn euros(digits: string) -> Result {
+    if digits.len == 1 { return success("€0.0" + digits) }
+    if digits.len == 2 { return success("€0." + digits) }
+    point = digits.len - 2
+    whole = slice(digits, 0, point)?
+    part = slice(digits, point, digits.len)?
+    return success("€" + whole + "." + part)
+}
+
+fn categories(db: string, maximum: string) -> Result {
+    groups = sqlite.query(db, "SELECT category, count(*) AS items, sum(cents) AS amount, " +
+        "count(*) OVER() AS size FROM expenses GROUP BY category ORDER BY amount DESC, category LIMIT 8")?
+    columns = ui.column(ui.label("Category"))
+    columns = ui.join(columns, ui.column(ui.label("Share of spending")))
+    columns = ui.join(columns, ui.column(ui.label("Purchases")))
+    columns = ui.join(columns, ui.column(ui.label("Total")))
+    rows = ui.empty()
+    if groups != "[]" {
+        first = json.at(groups, 0)?
+        size = json.get(first, "size")?
+        i = 0
+        while i < 8 && text(i) != size {
+            item = json.at(groups, i)?
+            name = json.getString(item, "category")?
+            count = json.get(item, "items")?
+            amount = json.get(item, "amount")?
+            price = euros(amount)?
+            cells = ui.cell("Share of spending", ui.bar(name, amount, maximum, "green"))
+            cells = ui.join(cells, ui.cell("Purchases", ui.label(count)))
+            cells = ui.join(cells, ui.cell("Total", ui.label(price)))
+            rows = ui.join(rows, ui.row(name, cells, false))
+            i = i + 1
+        }
+    }
+    table = ui.table("Spending by category", "Top eight categories by total cost. Each bar shows a share of all spending.",
+        columns, rows, "")
+    return success(table.markup)
+}
+
+fn purchases(db: string) -> Result {
+    recent = sqlite.query(db, "SELECT day, merchant, category, cents, cents >= 10000 AS large, count(*) OVER() AS size " +
+        "FROM expenses ORDER BY day DESC, id DESC LIMIT 20")?
+    columns = ui.column(ui.label("Merchant"))
+    columns = ui.join(columns, ui.column(ui.label("Date")))
+    columns = ui.join(columns, ui.column(ui.label("Category")))
+    columns = ui.join(columns, ui.column(ui.label("Amount")))
+    rows = ui.empty()
+    if recent != "[]" {
+        first = json.at(recent, 0)?
+        size = json.get(first, "size")?
+        i = 0
+        while i < 20 && text(i) != size {
+            item = json.at(recent, i)?
+            merchant = json.getString(item, "merchant")?
+            day = json.getString(item, "day")?
+            category = json.getString(item, "category")?
+            amount = json.get(item, "cents")?
+            flag = json.get(item, "large")?
+            price = euros(amount)?
+            cells = ui.cell("Date", ui.label(day))
+            cells = ui.join(cells, ui.cell("Category", ui.label(category)))
+            cells = ui.join(cells, ui.cell("Amount", ui.label(price)))
+            rows = ui.join(rows, ui.row(merchant, cells, flag == "1"))
+            i = i + 1
+        }
+    }
+    table = ui.table("Recent purchases", "The 20 most recent entries, ordered by date.",
+        columns, rows, "Only purchases of €100 or more")
+    return success(table.markup)
+}
+
+fn report(db: string) -> Result {
+    summary = totals(db)?
+    row = json.at(summary, 0)?
+    entries = json.get(row, "entries")?
+    count = json.get(row, "categories")?
+    total = json.get(row, "total_cents")?
+    largest = json.get(row, "largest_cents")?
+    body = ui.masthead("Vela", "Expenses", "EUR  /  All dates")
+    body = ui.join(body, ui.heading("Spending overview", "All purchases in this local expense book."))
+    cards = ui.metric("Total spent", euros(total)?, "green")
+    cards = ui.join(cards, ui.metric("Purchases", entries, "neutral"))
+    cards = ui.join(cards, ui.metric("Categories", count, "neutral"))
+    cards = ui.join(cards, ui.metric("Largest purchase", euros(largest)?, "neutral"))
+    body = ui.join(body, ui.metrics(cards))
+    body = ui.join(body, ui.Html(categories(db, total)?))
+    body = ui.join(body, ui.Html(purchases(db)?))
+    return success(ui.page("Vela expenses", body))
+}
+
+fn main() {
+    action = arg(1)
+    db = arg(2)
+    file = arg(3)
+    if db == "" || arg(4) != "" || (action == "import" && file == "") || (action != "import" && file != "") {
+        fail("usage: expenses import DATABASE FILE.json | summary DATABASE | html DATABASE | serve DATABASE")
+    }
+    if action == "import" {
+        print(store(db, file)?)
+    } else if action == "summary" {
+        print(totals(db)?)
+    } else if action == "html" {
+        print(report(db)?)
+    } else if action == "serve" {
+        page = report(db)?
+        print("Open http://127.0.0.1:8081/ and press Ctrl+C to stop.")
+        http.serve(8081, page, 0)?
+    } else {
+        fail("choose import, summary, html or serve")
+    }
+}

@@ -1,0 +1,43 @@
+# Local expense tracker
+
+Import euro purchases from JSON, keep them in SQLite and review spending in an offline HTML report. The [Vela source](main.vel) uses the JSON, SQLite, UI and HTTP modules.
+
+Run these commands from the repository root. The first build creates a standalone Apple Silicon executable.
+
+```sh
+mkdir -p .build
+./vela build apps/vela-expenses/main.vel -o .build/expenses
+.build/expenses import .build/trip.sqlite apps/vela-expenses/sample.json
+.build/expenses summary .build/trip.sqlite
+.build/expenses html .build/trip.sqlite > .build/trip.html
+.build/expenses serve .build/trip.sqlite
+```
+
+Open [the local report](http://127.0.0.1:8081/). Stop the preview with Ctrl+C. The loopback server serves a snapshot to any local client. Restart after importing more purchases. Use the HTML export alone to avoid opening a port. The report contains merchant names and amounts, so keep it private.
+
+## Data
+
+Use a JSON array with one object per purchase, as in the [sample](sample.json).
+
+```json
+[
+  {"id":"trip-04","date":"2026-07-15","merchant":"Café do Porto","category":"Food","cents":980}
+]
+```
+
+* Give each purchase a stable, nonempty string ID. Importing the same ID again replaces its values. If an ID occurs more than once in a batch, the last entry wins.
+* Use a calendar date in `YYYY-MM-DD` format, a merchant and a category. The ID, merchant and category allow up to 100, 120 and 48 characters respectively after trimming spaces.
+* Use a positive integer from 1 to 99,999,999 for euro cents. String amounts, decimals and refunds are rejected. The database uses integers and the report formats the final two digits as cents.
+* One SQL statement imports the whole array with a bound parameter. A bad row rolls back the batch, including any updates. A first failed import can leave the empty database and table in place.
+
+The summary is a JSON array containing one row. The sample has seven purchases in four categories totaling €376.50. The report shows the eight highest spending categories, the twenty most recent purchases and an optional filter for amounts of at least €100. Totals cover all rows. Generate the report after imports finish because the three read queries use separate connections.
+
+Run `python3 apps/vela-expenses/test.py` to check re-imports, rollback, formatting, escaped markup and report limits with temporary databases.
+
+## Comparison
+
+`python3 apps/bench.py --check` builds matching imports in Vela, Blood, Rust, C and PHP. Run the [full benchmark](../README.md#comparing-command-line-apps) to measure them. Only Vela includes the interactive report and server. The import comparison measures the command that reads JSON, creates a new database, stores purchases and prints four totals.
+
+The [fixture and build helper](workload.py) exports the three [SQL statements](queries.vel) from Vela into temporary include files for each language before timing builds. Use the runner to build the comparison programs, which depend on these generated constants. All five programs reuse one SQLite connection. Vela uses [`sqlite.batch`](../../packages/vela-sqlite/README.md) with the same schema, upsert and summary statements and SQLite's default autocommit behavior. Each validates JSON before binding it as text. Vela uses the native Vela parser, Blood uses its standard JSON document API, Rust uses serde_json, C uses json-c and PHP uses json_validate.
+
+Every process imports into a fresh database. The test data includes escaped text, duplicate receipt IDs, wrong field types and invalid dates. Python calculates the summary independently, verifies each persisted field after successful runs and removes the database between processes. These checks are outside the timed interval.

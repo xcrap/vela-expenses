@@ -1,0 +1,9 @@
+[
+  {"id":"trip-01","date":"2026-07-14","merchant":"Ponta Delgada market","category":"Food","cents":1870},
+  {"id":"trip-02","date":"2026-07-14","merchant":"Garden guesthouse","category":"Lodging","cents":19400},
+  {"id":"trip-03","date":"2026-07-15","merchant":"Lagoa day pass","category":"Transport","cents":850},
+  {"id":"trip-04","date":"2026-07-15","merchant":"Café do Porto","category":"Food","cents":980},
+  {"id":"trip-05","date":"2026-07-16","merchant":"Whale watching","category":"Activities","cents":7800},
+  {"id":"trip-06","date":"2026-07-16","merchant":"Casa da Caldeira","category":"Food","cents":4250},
+  {"id":"trip-07","date":"2026-07-17","merchant":"Airport transfer","category":"Transport","cents":2500}
+]
