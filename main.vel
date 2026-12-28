@@ -29,30 +29,35 @@ fn euros(digits: string) -> Result {
     return success("€" + whole + "." + part)
 }
 
+// SQLite emits a compact array. Walk each row once and take number spellings
+// directly from the validated object instead of asking SQLite to count all rows.
+fn numberAt(data: string, start: u64) -> Result {
+    if start == 0 { return failure("missing numeric column") }
+    return slice(data, start, json.next(data, start))
+}
+
 fn categories(db: string, maximum: string) -> Result {
-    groups = sqlite.query(db, "SELECT category, count(*) AS items, sum(cents) AS amount, " +
-        "count(*) OVER() AS size FROM expenses GROUP BY category ORDER BY amount DESC, category LIMIT 8")?
+    groups = sqlite.query(db, "SELECT category, count(*) AS items, sum(cents) AS amount " +
+        "FROM expenses GROUP BY category ORDER BY amount DESC, category LIMIT 8")?
     columns = ui.column(ui.label("Category"))
     columns = ui.join(columns, ui.column(ui.label("Share of spending")))
     columns = ui.join(columns, ui.column(ui.label("Purchases")))
     columns = ui.join(columns, ui.column(ui.label("Total")))
     rows = ui.empty()
-    if groups != "[]" {
-        first = json.at(groups, 0)?
-        size = json.get(first, "size")?
-        i = 0
-        while i < 8 && text(i) != size {
-            item = json.at(groups, i)?
-            name = json.getString(item, "category")?
-            count = json.get(item, "items")?
-            amount = json.get(item, "amount")?
-            price = euros(amount)?
-            cells = ui.cell("Share of spending", ui.bar(name, amount, maximum, "green"))
-            cells = ui.join(cells, ui.cell("Purchases", ui.label(count)))
-            cells = ui.join(cells, ui.cell("Total", ui.label(price)))
-            rows = ui.join(rows, ui.row(name, cells, false))
-            i = i + 1
-        }
+    fields = dict()
+    pos = 1
+    while pos < groups.len && groups[pos] != ']' {
+        end = json.object(groups, pos, mut fields)
+        if end == 0 { return failure("invalid category row") }
+        name = json.stringAt(groups, fields["category"])?
+        count = numberAt(groups, fields["items"])?
+        amount = numberAt(groups, fields["amount"])?
+        price = euros(amount)?
+        cells = ui.cell("Share of spending", ui.bar(name, amount, maximum, "green"))
+        cells = ui.join(cells, ui.cell("Purchases", ui.label(count)))
+        cells = ui.join(cells, ui.cell("Total", ui.label(price)))
+        rows = ui.join(rows, ui.row(name, cells, false))
+        pos = end + 1
     }
     table = ui.table("Spending by category", "Top eight categories by total cost. Each bar shows a share of all spending.",
         columns, rows, "")
@@ -60,31 +65,29 @@ fn categories(db: string, maximum: string) -> Result {
 }
 
 fn purchases(db: string) -> Result {
-    recent = sqlite.query(db, "SELECT day, merchant, category, cents, cents >= 10000 AS large, count(*) OVER() AS size " +
+    recent = sqlite.query(db, "SELECT day, merchant, category, cents, cents >= 10000 AS large " +
         "FROM expenses ORDER BY day DESC, id DESC LIMIT 20")?
     columns = ui.column(ui.label("Merchant"))
     columns = ui.join(columns, ui.column(ui.label("Date")))
     columns = ui.join(columns, ui.column(ui.label("Category")))
     columns = ui.join(columns, ui.column(ui.label("Amount")))
     rows = ui.empty()
-    if recent != "[]" {
-        first = json.at(recent, 0)?
-        size = json.get(first, "size")?
-        i = 0
-        while i < 20 && text(i) != size {
-            item = json.at(recent, i)?
-            merchant = json.getString(item, "merchant")?
-            day = json.getString(item, "day")?
-            category = json.getString(item, "category")?
-            amount = json.get(item, "cents")?
-            flag = json.get(item, "large")?
-            price = euros(amount)?
-            cells = ui.cell("Date", ui.label(day))
-            cells = ui.join(cells, ui.cell("Category", ui.label(category)))
-            cells = ui.join(cells, ui.cell("Amount", ui.label(price)))
-            rows = ui.join(rows, ui.row(merchant, cells, flag == "1"))
-            i = i + 1
-        }
+    fields = dict()
+    pos = 1
+    while pos < recent.len && recent[pos] != ']' {
+        end = json.object(recent, pos, mut fields)
+        if end == 0 { return failure("invalid purchase row") }
+        merchant = json.stringAt(recent, fields["merchant"])?
+        day = json.stringAt(recent, fields["day"])?
+        category = json.stringAt(recent, fields["category"])?
+        amount = numberAt(recent, fields["cents"])?
+        flag = numberAt(recent, fields["large"])?
+        price = euros(amount)?
+        cells = ui.cell("Date", ui.label(day))
+        cells = ui.join(cells, ui.cell("Category", ui.label(category)))
+        cells = ui.join(cells, ui.cell("Amount", ui.label(price)))
+        rows = ui.join(rows, ui.row(merchant, cells, flag == "1"))
+        pos = end + 1
     }
     table = ui.table("Recent purchases", "The 20 most recent entries, ordered by date.",
         columns, rows, "Only purchases of €100 or more")
