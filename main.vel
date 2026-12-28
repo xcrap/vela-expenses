@@ -12,6 +12,9 @@ fn store(db: string, file: string) -> Result {
     // A non-array or a non-object produces a rejected row. One failed constraint
     // rolls back the entire statement, including updates to existing receipts.
     sql = queries.schema() + ";" + queries.upsert() + ";" + queries.totals()
+    // A large import can fill wider pages, reducing B-tree splits. SQLite
+    // keeps an existing file's layout unless it is explicitly rebuilt.
+    if doc.len >= 65_536 { sql = "PRAGMA main.page_size=16384;" + sql }
     return sqlite.batch(db, sql, doc)
 }
 

@@ -50,6 +50,48 @@ class Expenses(unittest.TestCase):
             self.assertIn(text, report)
         self.assertLess(report.index("Airport transfer"), report.index("Ponta Delgada market"))
 
+    def test_bulk_import_boundary(self):
+        def layout(size):
+            self.db = self.db.parent / f"boundary-{size}.sqlite"
+            self.path.write_bytes(json.dumps([ITEM]).encode().ljust(size))
+            self.invoke("import", self.path)
+            with sqlite3.connect(self.db) as con:
+                pages = con.execute("PRAGMA page_size").fetchone()[0]
+            con.close()
+            return pages
+
+        self.assertEqual(layout(65535), layout(128))
+        self.assertEqual(layout(65536), 16384)
+
+    def test_bulk_import_layout_and_rollback(self):
+        rows = [dict(ITEM, id=str(i), cents=i+1) for i in range(1200)]
+        before = self.load(rows)
+        with sqlite3.connect(self.db) as con:
+            self.assertEqual(con.execute("PRAGMA page_size").fetchone(), (16384,))
+            self.assertEqual(con.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+        con.close()
+
+        # Include updates and a new row before failing on the final constraint.
+        rows[0]["cents"] = 200
+        self.load(rows + [ITEM, dict(ITEM, cents=0)], valid=False)
+        self.assertEqual(self.invoke("summary"), before)
+
+    def test_bulk_import_preserves_existing_database(self):
+        rows = [dict(ITEM, id=str(i)) for i in range(1200)]
+        # Keep a second connection open to ensure the import respects the WAL.
+        with sqlite3.connect(self.db) as reader:
+            reader.execute("PRAGMA page_size=8192")
+            reader.execute("CREATE TABLE unrelated(n)")
+            reader.execute("INSERT INTO unrelated VALUES (42)")
+            reader.commit()
+            self.assertEqual(reader.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            self.assertEqual(json.loads(self.load(rows))[0]["entries"], len(rows))
+            self.assertEqual(reader.execute("PRAGMA page_size").fetchone(), (8192,))
+            self.assertEqual(reader.execute("PRAGMA journal_mode").fetchone(), ("wal",))
+            self.assertEqual(reader.execute("SELECT n FROM unrelated").fetchone(), (42,))
+            self.assertEqual(reader.execute("SELECT count(*) FROM expenses").fetchone(), (len(rows),))
+        reader.close()
+
     def test_bad_batch_is_atomic(self):
         before = self.load([ITEM])
         self.path.write_text("[", encoding="utf-8")
