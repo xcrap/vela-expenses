@@ -76,6 +76,20 @@ class Expenses(unittest.TestCase):
         self.load(rows + [ITEM, dict(ITEM, cents=0)], valid=False)
         self.assertEqual(self.invoke("summary"), before)
 
+    def test_staged_import_preserves_order_and_rejects_nonobjects(self):
+        # Repeat an ID around many unrelated purchases. A valid JSON string
+        # containing an object must never be treated as an object itself.
+        first = dict(ITEM, id="a", cents=500)
+        rows = [dict(ITEM, id=str(i)) for i in range(1500)]
+        last = dict(first, cents=750, merchant="Last café")
+        expected = self.load([first, *rows, last])
+        with sqlite3.connect(self.db) as con:
+            row = con.execute("SELECT cents, merchant FROM expenses WHERE id='a'").fetchone()
+        con.close()
+        self.assertEqual(row, (750, "Last café"))
+        self.load([first, *rows, json.dumps(last)], valid=False)
+        self.assertEqual(self.invoke("summary"), expected)
+
     def test_bulk_import_preserves_existing_database(self):
         rows = [dict(ITEM, id=str(i)) for i in range(1200)]
         # Keep a second connection open to ensure the import respects the WAL.

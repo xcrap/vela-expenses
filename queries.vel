@@ -9,9 +9,11 @@ fn schema() -> string {
         "cents INTEGER NOT NULL CHECK (cents BETWEEN 1 AND 99999999)) STRICT"
 }
 
+// Render each JSON object once for the ten type/value lookups below.
+// Keep the original array order so the final occurrence of an ID wins.
 fn upsert() -> string {
-    return "WITH batch(doc) AS (" +
-        "SELECT CASE WHEN type='object' THEN value ELSE '{}' END FROM json_each(" +
+    return "WITH batch(seq,doc) AS MATERIALIZED (" +
+        "SELECT key, CASE WHEN type='object' THEN value ELSE '{}' END FROM json_each(" +
         "CASE WHEN json_type(?1)='array' THEN ?1 ELSE '[null]' END)) " +
         "INSERT INTO expenses(id,day,merchant,category,cents) SELECT " +
         "CASE WHEN json_type(doc,'$.id')='text' THEN json_extract(doc,'$.id') END," +
@@ -19,7 +21,7 @@ fn upsert() -> string {
         "CASE WHEN json_type(doc,'$.merchant')='text' THEN json_extract(doc,'$.merchant') END," +
         "CASE WHEN json_type(doc,'$.category')='text' THEN json_extract(doc,'$.category') END," +
         "CASE WHEN json_type(doc,'$.cents')='integer' THEN json_extract(doc,'$.cents') END " +
-        "FROM batch WHERE true ON CONFLICT(id) DO UPDATE SET day=excluded.day," +
+        "FROM batch WHERE true ORDER BY seq ON CONFLICT(id) DO UPDATE SET day=excluded.day," +
         "merchant=excluded.merchant,category=excluded.category,cents=excluded.cents"
 }
 

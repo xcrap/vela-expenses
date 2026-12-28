@@ -42,6 +42,8 @@ Run `python3 apps/vela-expenses/test.py` to check re-imports, rollback, formatti
 
 The [fixture and build helper](workload.py) exports the three [SQL statements](queries.vel) from Vela into temporary include files for each language before timing builds. Use the runner to build the comparison programs, which depend on these generated constants. All five programs reuse one SQLite connection. Vela uses [`sqlite.batch`](../../packages/vela-sqlite/README.md) with the same schema, upsert and summary statements and SQLite's default autocommit behavior. Each validates JSON before binding it as text. Vela uses the native Vela parser, Blood uses its standard JSON document API, Rust uses serde_json, C uses json-c and PHP uses json_validate.
 
+All five imports use the same materialized SQL common table expression. SQLite prepares each purchase object once for its field and type checks and applies rows in array order, including repeated IDs. The intermediate table lives only for the statement and can use temporary storage for larger imports.
+
 Vela issues `PRAGMA main.page_size=16384` before the shared schema, upsert and summary for this bulk input. It leaves locking, journaling and synchronization settings unchanged. On the macOS test host the 2,503-row fixture occupied 14 pages (224 KiB) with this setting and 44 pages (176 KiB) at the default 4 KiB page size. The other implementations retain their default page sizes.
 
 Every process imports into a fresh database. The test data includes escaped text, duplicate receipt IDs, wrong field types and invalid dates. Python calculates the summary independently, verifies each persisted field after successful runs and removes the database between processes. These checks are outside the timed interval.
