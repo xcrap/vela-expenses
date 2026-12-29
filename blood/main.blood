@@ -18,6 +18,14 @@ extern service Sqlite {
 
 priv fn keep(_data: str) {}
 
+priv fn supports_binary(db: u64) -> bool needs { Sqlite } {
+    let stmt = Handle { raw: 0 }
+    if Sqlite.prepare(db, probe(), -1, mut stmt, 0) != 0 { return false }
+    let binary = Sqlite.step(stmt.raw) == 100
+    let close = Sqlite.finalize(stmt.raw)
+    binary && close == 0
+}
+
 priv fn execute(db: u64, sql: std.ffi.CStr, data: str) -> bool needs { Sqlite } {
     let stmt = Handle { raw: 0 }
     if Sqlite.prepare(db, sql, -1, mut stmt, 0) != 0 { return false }
@@ -41,10 +49,15 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         path.push(0)
         let db = Handle { raw: 0 }
         let stmt = Handle { raw: 0 }
-        // schema(), upsert(), totals() are generated from queries.vel.
-        if Sqlite.open(path, mut db, 6, 0) != 0 ||
-            !execute(db.raw, schema(), "") ||
-            !execute(db.raw, upsert(), data) ||
+        if Sqlite.open(path, mut db, 6, 0) != 0 {
+            let _ = Sqlite.close(db.raw)
+            std.sys.Stdio.eprintln("expense import failed")
+            return 1
+        }
+        // All statements are generated from queries.vel.
+        let sql = if supports_binary(db.raw) { upsert_binary() } else { upsert() }
+        if !execute(db.raw, schema(), "") ||
+            !execute(db.raw, sql, data) ||
             Sqlite.prepare(db.raw, totals(), -1, mut stmt, 0) != 0 {
             let _ = Sqlite.close(db.raw)
             std.sys.Stdio.eprintln("expense import failed")

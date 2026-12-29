@@ -9,11 +9,20 @@ fn schema() -> string {
         "cents INTEGER NOT NULL CHECK (cents BETWEEN 1 AND 99999999)) STRICT"
 }
 
-// Render each JSON object once for the ten type/value lookups below.
+// Check the linked SQLite library before issuing any writes. Older versions
+// lack this table-valued function, so preparing the probe can fail.
+fn probe() -> string {
+    return "SELECT 1 AS ok FROM jsonb_each('[{}]') WHERE typeof(value)='blob'"
+}
+
+// Keep objects in SQLite's binary representation for the ten type/value
+// lookups where supported. Only the intermediate representation changes.
 // Keep the original array order so the final occurrence of an ID wins.
-fn upsert() -> string {
+fn upsert(binary: bool) -> string {
+    each = "json_each"
+    if binary { each = "jsonb_each" }
     return "WITH batch(seq,doc) AS MATERIALIZED (" +
-        "SELECT key, CASE WHEN type='object' THEN value ELSE '{}' END FROM json_each(" +
+        "SELECT key, CASE WHEN type='object' THEN value ELSE '{}' END FROM " + each + "(" +
         "CASE WHEN json_type(?1)='array' THEN ?1 ELSE '[null]' END)) " +
         "INSERT INTO expenses(id,day,merchant,category,cents) SELECT " +
         "CASE WHEN json_type(doc,'$.id')='text' THEN json_extract(doc,'$.id') END," +

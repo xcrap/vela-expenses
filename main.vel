@@ -9,13 +9,16 @@ import ui
 fn store(db: string, file: string) -> Result {
     source = readFile(file)?
     doc = json.parse(source)?
+    // Choose the statement without touching the target or replaying writes.
+    probe = sqlite.query(":memory:", queries.probe())
+    binary = probe.ok && probe.value != "[]"
     // A large import can fill wider pages, reducing B-tree splits. SQLite
     // keeps an existing file's layout unless it is explicitly rebuilt.
     setup = ""
     if doc.len >= 65_536 { setup = "PRAGMA main.page_size=16384;" }
     // A non-array or a non-object produces a rejected row. One failed constraint
     // rolls back the entire statement, including updates to existing receipts.
-    sql = setup + queries.schema() + ";" + queries.upsert() + ";" + queries.totals()
+    sql = setup + queries.schema() + ";" + queries.upsert(binary) + ";" + queries.totals()
     return sqlite.batch(db, sql, doc)
 }
 

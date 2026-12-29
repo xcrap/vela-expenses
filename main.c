@@ -4,10 +4,19 @@
 #include <limits.h>
 #include <sqlite3.h>
 
+static const char *upsert(sqlite3 *db) {
+    sqlite3_stmt *stmt = NULL;
+    int binary = sqlite3_prepare_v2(db, PROBE, -1, &stmt, NULL) == SQLITE_OK &&
+                 sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return binary ? UPSERT_BINARY : UPSERT;
+}
+
 static int import(sqlite3 *db, const char *data, int n) {
     sqlite3_stmt *stmt = NULL;
+    const char *sql = upsert(db);
     int ok = sqlite3_exec(db, SCHEMA, NULL, NULL, NULL) == SQLITE_OK &&
-             sqlite3_prepare_v2(db, UPSERT, -1, &stmt, NULL) == SQLITE_OK &&
+             sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK &&
              sqlite3_bind_text(stmt, 1, data, n, SQLITE_STATIC) == SQLITE_OK &&
              sqlite3_step(stmt) == SQLITE_DONE;
     sqlite3_finalize(stmt);

@@ -13,8 +13,13 @@ if (!json_validate($data, 128)) {
 }
 try {
     $db = new Pdo\Sqlite('sqlite:' . $argv[2]);
+    try {
+        $binary = $db->query(PROBE)->fetchColumn() !== false;
+    } catch (PDOException) {
+        $binary = false;
+    }
     $db->exec(SCHEMA);
-    $db->prepare(UPSERT)->execute([$data]);
+    $db->prepare($binary ? UPSERT_BINARY : UPSERT)->execute([$data]);
     $summary = $db->query(TOTALS)->fetchAll(PDO::FETCH_ASSOC);
     echo json_encode($summary, JSON_THROW_ON_ERROR), "\n";
 } catch (Throwable $error) {

@@ -90,6 +90,21 @@ class Expenses(unittest.TestCase):
         self.load([first, *rows, json.dumps(last)], valid=False)
         self.assertEqual(self.invoke("summary"), expected)
 
+    def test_missing_jsonb_function_uses_text(self):
+        # A missing table-valued function fails at prepare time on old SQLite.
+        # Simulate that on current versions without changing the app or database.
+        src = self.db.parent
+        queries = (APP / "queries.vel").read_text()
+        self.assertIn("jsonb_each", queries)
+        (src / "queries.vel").write_text(queries.replace("jsonb_each", "unavailable_jsonb_each"))
+        (src / "main.vel").write_bytes((APP / "main.vel").read_bytes())
+        self.exe = src / "expenses"
+        subprocess.run([ROOT / "vela", "build", src / "main.vel", "-o", self.exe], check=True)
+        before = self.load([ITEM, dict(ITEM, cents=17)])
+        self.assertEqual(json.loads(before)[0]["total_cents"], 17)
+        self.load([ITEM, dict(ITEM, cents=True)], valid=False)
+        self.assertEqual(self.invoke("summary"), before)
+
     def test_bulk_import_preserves_existing_database(self):
         rows = [dict(ITEM, id=str(i)) for i in range(1200)]
         # Keep a second connection open to ensure the import respects the WAL.

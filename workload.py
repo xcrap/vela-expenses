@@ -14,11 +14,13 @@ def prepare(work):
     src.mkdir()
     shutil.copyfile(APP / "queries.vel", src / "queries.vel")
     helper = src / "export.vel"
+    names = ("schema", "probe", "upsert", "upsert_binary", "totals")
     helper.write_text("import queries\nfn main() {\n    print(queries.schema())\n"
-                      "    print(queries.upsert())\n    print(queries.totals())\n}\n")
+                      "    print(queries.probe())\n    print(queries.upsert(false))\n"
+                      "    print(queries.upsert(true))\n    print(queries.totals())\n}\n")
     lines = subprocess.check_output([APP.parents[1] / "vela", "run", helper], text=True).splitlines()
-    if len(lines) != 3:
-        raise ValueError("expected three single-line SQL statements")
+    if len(lines) != len(names):
+        raise ValueError(f"expected {len(names)} single-line SQL statements")
     for pattern in ("main.*", "Cargo.*"):
         for path in APP.glob(pattern):
             shutil.copyfile(path, src / path.name)
@@ -27,7 +29,6 @@ def prepare(work):
     (src / "blood").mkdir()
     for path in (APP / "blood").glob("*.blood"):
         shutil.copyfile(path, src / "blood" / path.name)
-    names = ("schema", "upsert", "totals")
     entries = [(name, json.dumps(sql)) for name, sql in zip(names, lines)]
     (src / "queries.h").write_text("".join(
         f"static const char {key.upper()}[] = {value};\n" for key, value in entries))
@@ -50,9 +51,11 @@ def fixture():
 
 def edges():
     sample = receipt(0)
-    good = [[], [sample, dict(sample, cents=550)], [dict(sample, merchant="O'Brien & <Co>")]]
+    good = [[], [sample, dict(sample, cents=550)], [dict(sample, merchant="O'Brien & <Co>")],
+            [sample, receipt(1), dict(sample, merchant='Café "A"', cents=12)]]
     bad = [{}, [False], [sample, dict(receipt(1), cents=-1)], [dict(sample, cents="5")],
-           [dict(sample, date="2026-02-31")]]
+           [dict(sample, date="2026-02-31")], [sample, json.dumps(receipt(1))],
+           [sample, dict(sample, cents=True)], [dict(sample, cents=3.0)]]
     return [json.dumps(g).encode() for g in good], [b"[", *(json.dumps(b).encode() for b in bad)]
 
 

@@ -72,10 +72,11 @@ fn run() -> Result<(), &'static str> {
             }
             Ok(s)
         };
+        let binary = prepare(PROBE).is_ok_and(|stmt| sqlite3_step(stmt.0) == 100);
         if sqlite3_step(prepare(SCHEMA)?.0) != 101 {
             return Err("schema failed");
         }
-        let insert = prepare(UPSERT)?;
+        let insert = prepare(if binary { UPSERT_BINARY } else { UPSERT })?;
         if sqlite3_bind_text(insert.0, 1, data.as_ptr().cast(), len, None) != 0
             || sqlite3_step(insert.0) != 101
         {
