@@ -1,5 +1,17 @@
 # Local expense tracker
 
+## Workspace checkout
+
+This repository is pinned at `apps/vela-expenses` in the [Vela workspace](https://github.com/xcrap/vela). Build and test from the workspace root so the compiler and shared fixtures match.
+
+```sh
+git clone --recurse-submodules https://github.com/xcrap/vela.git
+cd vela
+git -C apps/vela-expenses switch -c my-change
+```
+
+For an existing workspace, run `git submodule update --init --recursive` before starting work. Commit changes inside this repository first, then update the workspace pin when the integration tests pass.
+
 Import euro purchases from JSON, keep them in SQLite and review spending in an offline HTML report. The [Vela source](main.vel) uses the JSON, SQLite, UI and HTTP modules.
 
 Run these commands from the repository root. The first build creates a standalone Apple Silicon executable.
@@ -38,9 +50,9 @@ Run `python3 apps/vela-expenses/test.py` to check re-imports, rollback, formatti
 
 ## Comparison
 
-`python3 apps/bench.py --check` builds matching imports in Vela, Blood, Rust, C and PHP. Run the [full benchmark](../README.md#comparing-command-line-apps) to measure them. Only Vela includes the interactive report and server. The import comparison measures the command that reads JSON, creates a new database, stores purchases and prints four totals.
+`python3 apps/bench.py --check` builds matching imports in Vela, Blood, Rust, C and PHP. Run the [full benchmark](https://github.com/xcrap/vela/blob/main/apps/README.md#comparing-command-line-apps) to measure them. Only Vela includes the interactive report and server. The import comparison measures the command that reads JSON, creates a new database, stores purchases and prints four totals.
 
-The [fixture and build helper](workload.py) exports the three [SQL statements](queries.vel) from Vela into temporary include files for each language before timing builds. Use the runner to build the comparison programs, which depend on these generated constants. All five programs reuse one SQLite connection. Vela uses [`sqlite.batch`](../../packages/vela-sqlite/README.md) with the same schema, upsert and summary statements and SQLite's default autocommit behavior. Each validates JSON before binding it as text. Vela uses the native Vela parser, Blood uses its standard JSON document API, Rust uses serde_json, C uses json-c and PHP uses json_validate.
+The [fixture and build helper](workload.py) exports the three [SQL statements](queries.vel) from Vela into temporary include files for each language before timing builds. Use the runner to build the comparison programs, which depend on these generated constants. All five programs reuse one SQLite connection. Vela uses [`sqlite.batch`](https://github.com/xcrap/vela-sqlite/blob/main/README.md) with the same schema, upsert and summary statements and SQLite's default autocommit behavior. Each validates JSON before binding it as text. Vela uses the native Vela parser, Blood uses its standard JSON document API, Rust uses serde_json, C uses json-c and PHP uses json_validate.
 
 All five imports use the same materialized SQL common table expression. SQLite prepares each purchase object once for its field and type checks and applies rows in array order, including repeated IDs. The intermediate table lives only for the statement and can use temporary storage for larger imports.
 
