@@ -61,3 +61,7 @@ Both statements use the same materialized SQL common table expression. With `jso
 Vela issues `PRAGMA main.page_size=16384` before the shared schema, upsert and summary for this bulk input. It leaves locking, journaling and synchronization settings unchanged. On the macOS test host the 2,503-row fixture occupied 14 pages (224 KiB) with this setting and 44 pages (176 KiB) at the default 4 KiB page size. The other implementations retain their default page sizes.
 
 Every process imports into a fresh database. The test data includes escaped text, duplicate receipt IDs, wrong field types and invalid dates. Python calculates the summary independently, verifies each persisted field after successful runs and removes the database between processes. These checks are outside the timed interval.
+
+## License
+
+Vela Expenses is available under the [MIT License](LICENSE).
